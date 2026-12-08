@@ -4,18 +4,18 @@ Comprehensive FastMCP 3.3 server for database operations (SQL, NoSQL, Vector) an
 
 ## Usage
 
-Add to \claude_desktop_config.json\:
-\\\json
+Add to `claude_desktop_config.json`:
+```json
 {
   "mcpServers": {
     "database-operations-mcp": {
       "command": "uv",
-      "args": ["run", "--directory", "\D:\Dev\repos\database-operations-mcp", "python", "-m", "database_operations_mcp"],
-      "env": { "PYTHONPATH": "\D:\Dev\repos\database-operations-mcp/src" }
+      "args": ["run", "--directory", "${__dirname}", "python", "-m", "database_operations_mcp"],
+      "env": { "PYTHONPATH": "${__dirname}/src" }
     }
   }
 }
-\\\
+```
 
 ## Tools
 
