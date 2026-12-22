@@ -8,6 +8,7 @@ from database_operations_mcp.config.mcp_config import mcp
 from database_operations_mcp.tools import db_connection as _db_connection
 from database_operations_mcp.tools import db_operations as _db_operations
 from database_operations_mcp.tools._annotations import DESTRUCTIVE, MUTATING, READ_ONLY
+from database_operations_mcp.tools._read_only_guard import write_refusal
 from database_operations_mcp.tools.help_tools import HelpSystem
 
 
@@ -24,6 +25,17 @@ async def _with_message(result: dict[str, Any], ok: str) -> dict[str, Any]:
         else:
             result["message"] = f"Operation failed: {result.get('error', 'unknown error')}"
     return result
+
+
+def _refuse_write(connection_name: str, query: str, params: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Error response when a query would change data, else None."""
+    connector = _db_operations.db_manager.get_connector(connection_name)
+    if not connector or not query:
+        return None  # the delegate reports these
+    reason = write_refusal(query, params, connector.database_type)
+    if reason is None:
+        return None
+    return {"success": False, "error": reason, "message": reason, "connection_name": connection_name, "query": query}
 
 
 @mcp.tool(annotations=READ_ONLY)
@@ -264,9 +276,14 @@ async def execute_database_query(
 ) -> dict[str, Any]:
     """Execute read query and return rows/columns/row_count.
 
+    Refuses queries that change data; use execute_database_write for those.
+
     Returns:
         dict: {"success": bool, "connection_name": str, "query": str, "applied_limit": int, "result": {"rows": list, "columns": list, "row_count": int}, "error": str|None}
     """
+    refusal = _refuse_write(connection_name, query, params)
+    if refusal:
+        return refusal
     return await _with_message(
         await _db_operations._execute_query(connection_name=connection_name, query=query, params=params, limit=limit),
         "Query executed",
@@ -291,7 +308,7 @@ async def quick_table_data_sample(
     )
 
 
-@mcp.tool(annotations=READ_ONLY)
+@mcp.tool(annotations=DESTRUCTIVE)  # overwrites output_path
 @HelpSystem.register_tool(category="database")
 async def export_database_query_results(
     connection_name: str,
@@ -302,9 +319,14 @@ async def export_database_query_results(
 ) -> dict[str, Any]:
     """Export query results to JSON/CSV/Excel-like structures.
 
+    Refuses queries that change data. Overwrites output_path if it exists.
+
     Returns:
         dict: {"success": bool, "connection_name": str, "export_format": str, "row_count": int, "file_path": str|None, "exported_data": Any|None, "error": str|None}
     """
+    refusal = _refuse_write(connection_name, query, params)
+    if refusal:
+        return refusal
     return await _with_message(
         await _db_operations._export_query_results(
             connection_name=connection_name,

@@ -9,6 +9,7 @@ from typing import Any
 from database_operations_mcp.config.mcp_config import mcp
 from database_operations_mcp.database_manager import (
     DatabaseType,
+    QueryError,
     QueryResult,
     db_manager,
     normalize_query_result,
@@ -19,6 +20,7 @@ from database_operations_mcp.tool_responses import (
     unknown_operation_response,
 )
 from database_operations_mcp.tools._annotations import DESTRUCTIVE
+from database_operations_mcp.tools._read_only_guard import write_refusal
 from database_operations_mcp.tools.help_tools import HelpSystem
 
 logger = logging.getLogger(__name__)
@@ -544,6 +546,8 @@ async def _execute_query(
         # Execute the query
         result = await connector.execute_query(limited_query, params or {})
         normalized = normalize_query_result(result)
+        if normalized.get("success") is False:
+            raise QueryError(normalized.get("message") or "Query failed")
 
         return {
             "success": True,
@@ -585,11 +589,24 @@ async def _quick_data_sample(
         # Generate appropriate query based on database type
         query = _generate_sample_query(connector.database_type, table_name, None, limit, None, None, offset)
 
+        # The table name comes from the caller and goes into the SQL text
+        if connector.database_type in (
+            DatabaseType.POSTGRESQL,
+            DatabaseType.SQLITE,
+            DatabaseType.MYSQL,
+            DatabaseType.DUCKDB,
+        ):
+            refusal = write_refusal(query, None, connector.database_type)
+            if refusal:
+                raise QueryError(refusal)
+
         # Execute the query
         result = await connector.execute_query(query, {})
 
         # Safely extract rows and columns depending on response type (dict vs QueryResult)
         normalized = normalize_query_result(result)
+        if normalized.get("success") is False:
+            raise QueryError(normalized.get("message") or "Query failed")
         rows = normalized.get("rows", [])
         columns = normalized.get("columns", [])
 
@@ -689,8 +706,10 @@ async def _export_query_results(
         result = await connector.execute_query(limited_query, params or {})
 
         # Format results based on export format
-        formatted_data = _format_export_data(result, output_format)
         normalized = normalize_query_result(result)
+        if normalized.get("success") is False:
+            raise QueryError(normalized.get("message") or "Query failed")
+        formatted_data = _format_export_data(result, output_format)
 
         # Save to file if path provided
         if output_path:
