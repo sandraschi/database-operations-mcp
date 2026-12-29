@@ -2,6 +2,7 @@
 ## [Unreleased] - 2026-12-22
 
 ### Fixed
+- Log entries written in the same clock tick shared an id, and the Logs page skipped them while polling. Ids are now unique and increasing.
 - `execute_database_query` and `export_database_query_results` could change data although they were flagged read-only (for example `DELETE FROM t WHERE 1=1 /* no limit */`). Both now refuse writes and more than one statement on every database type; use `execute_database_write` to change data. `quick_table_data_sample` refuses SQL in the table name.
 - `export_database_query_results` writes `output_path`, so it is now flagged destructive instead of read-only.
 - A query the database rejected was reported as `success: true` with no rows. It now returns `success: false` and the error.
